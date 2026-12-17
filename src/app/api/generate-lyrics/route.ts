@@ -1,7 +1,6 @@
 
 import { generateWithOllama } from "@/lib/ai/ollama";
-
-
+import { prisma } from "@/lib/prisma";
 
 const allowedGenres = [
     "Pop", "Rap", "Rock", "R&B", "Hip Hop",
@@ -89,9 +88,40 @@ Instructions:
 - Return only the song lyrics.
 `;
 
+        // Generate lyrics using Ollama.
         const lyrics = await generateWithOllama(prompt);
 
-        return Response.json({ lyrics });
+        // Save the generation to Supabase through Prisma.
+        let generationId: string | null = null;
+
+        try {
+            const generation = await prisma.generation.create({
+                data: {
+                    type: "LYRICS",
+                    title: topic.trim().slice(0, 80),
+                    inputData: {
+                        topic: topic.trim(),
+                        genre,
+                        mood,
+                        language,
+                    },
+                    generatedContent: lyrics,
+                },
+            });
+
+            generationId = generation.id;
+        } catch (databaseError) {
+            console.error(
+                "Failed to save generated lyrics:",
+                databaseError
+            );
+        }
+
+        return Response.json({
+            lyrics,
+            generationId,
+            saved: generationId !== null,
+        });
     } catch (error) {
         console.error("Generate lyrics API error:", error);
 

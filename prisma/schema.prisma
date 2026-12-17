@@ -1,0 +1,27 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum GenerationType {
+  LYRICS
+  MUSIC_PROMPT
+}
+
+model Generation {
+  id               String         @id @default(cuid())
+  type             GenerationType
+  title            String
+  inputData        Json
+  generatedContent String         @db.Text
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([type, createdAt])
+  @@map("generations")
+}

@@ -1,6 +1,6 @@
 
 import { generateWithOllama } from "@/lib/ai/ollama";
-
+import { prisma } from "@/lib/prisma";
 
 const allowedGenres = [
     "Pop", "Rock", "Hip Hop", "R&B", "Jazz",
@@ -106,9 +106,9 @@ You are an expert music producer and AI music prompt engineer.
 Create a detailed, professional music-generation prompt using these requirements:
 
 Music idea:
-< music_idea >
+<music_idea>
 ${idea.trim()}
-</ music_idea >
+</music_idea>
 
 Genre: ${genre}
 Mood: ${mood}
@@ -127,9 +127,42 @@ Instructions:
 - Return only the final music-generation prompt.
 `;
 
+        // Generate music prompt using Ollama.
         const musicPrompt = await generateWithOllama(prompt);
 
-        return Response.json({ musicPrompt });
+        // Save the generation to Supabase through Prisma.
+        let generationId: string | null = null;
+
+        try {
+            const generation = await prisma.generation.create({
+                data: {
+                    type: "MUSIC_PROMPT",
+                    title: idea.trim().slice(0, 80),
+                    inputData: {
+                        idea: idea.trim(),
+                        genre,
+                        mood,
+                        instruments,
+                        vocal,
+                        tempo,
+                    },
+                    generatedContent: musicPrompt,
+                },
+            });
+
+            generationId = generation.id;
+        } catch (databaseError) {
+            console.error(
+                "Failed to save generated music prompt:",
+                databaseError
+            );
+        }
+
+        return Response.json({
+            musicPrompt,
+            generationId,
+            saved: generationId !== null,
+        });
     } catch (error) {
         console.error("Generate music prompt API error:", error);
 
