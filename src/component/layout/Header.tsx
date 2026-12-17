@@ -1,15 +1,15 @@
+"use client";
 
 import { Bell, Coins, Menu } from "lucide-react";
+import { useCredits } from "../credits/CreditProvider";
 
 interface HeaderProps {
     onMenuClick: () => void;
-    creditBalance: number;
 }
 
-export default function Header({
-    onMenuClick,
-    creditBalance,
-}: HeaderProps) {
+export default function Header({ onMenuClick }: HeaderProps) {
+    const { balance, loading } = useCredits();
+
     return (
         <header className="dashboard-header">
             <button
@@ -29,7 +29,11 @@ export default function Header({
             <div className="header-actions">
                 <div className="credit-badge">
                     <Coins size={17} />
-                    <span>{creditBalance} Credits</span>
+                    <span>
+                        {loading
+                            ? "Loading..."
+                            : `${balance ?? "--"} Credits`}
+                    </span>
                 </div>
 
                 <button

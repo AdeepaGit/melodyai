@@ -1,19 +1,21 @@
+"use client";
 
 import { Coins, Info, Sparkles } from "lucide-react";
+import { useCredits } from "../credits/CreditProvider";
 
-interface CreditCardProps {
-    balance: number;
-}
+export default function CreditCard() {
+    const { balance, loading } = useCredits();
 
-export default function CreditCard({
-    balance,
-}: CreditCardProps) {
     return (
         <section className="credit-card">
             <div className="credit-card-top">
                 <div>
                     <span className="card-eyebrow">YOUR BALANCE</span>
-                    <h2>{balance} <span>Credits</span></h2>
+
+                    <h2>
+                        {loading ? "..." : balance ?? "--"}{" "}
+                        <span>Credits</span>
+                    </h2>
                 </div>
 
                 <div className="credit-icon">
@@ -39,7 +41,9 @@ export default function CreditCard({
 
             <div className="credit-note">
                 <Info size={14} />
-                <span>Credits are only used after successful generation.</span>
+                <span>
+                    Credits are only used after successful generation.
+                </span>
             </div>
         </section>
     );

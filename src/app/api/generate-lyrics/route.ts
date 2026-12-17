@@ -1,6 +1,9 @@
 
-import { generateWithOllama } from "@/lib/ai/ollama";
+import { generateWithAI } from "@/lib/ai/provider";
 import { prisma } from "@/lib/prisma";
+import { createClient } from "@/lib/supabase/server";
+
+const LYRICS_COST = 5;
 
 const allowedGenres = [
     "Pop", "Rap", "Rock", "R&B", "Hip Hop",
@@ -17,11 +20,42 @@ const allowedLanguages = [
     "French", "Hindi", "Korean", "Other",
 ];
 
+class InsufficientCreditsError extends Error {
+    constructor() {
+        super("Insufficient credits.");
+        this.name = "InsufficientCreditsError";
+    }
+}
+
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        // 1. Authenticate the user.
+        const supabase = await createClient();
 
-        const { topic, genre, mood, language } = body;
+        const {
+            data: { user },
+            error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+            return Response.json(
+                { error: "Unauthorized. Please sign in to generate lyrics." },
+                { status: 401 }
+            );
+        }
+
+        // 2. Validate request body.
+        const body: unknown = await request.json();
+
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+            return Response.json(
+                { error: "Invalid request body." },
+                { status: 400 }
+            );
+        }
+
+        const { topic, genre, mood, language } =
+            body as Record<string, unknown>;
 
         if (typeof topic !== "string" || !topic.trim()) {
             return Response.json(
@@ -37,27 +71,63 @@ export async function POST(request: Request) {
             );
         }
 
-        if (!allowedGenres.includes(genre)) {
+        if (
+            typeof genre !== "string" ||
+            !allowedGenres.includes(genre)
+        ) {
             return Response.json(
                 { error: "Please select a valid music genre." },
                 { status: 400 }
             );
         }
 
-        if (!allowedMoods.includes(mood)) {
+        if (
+            typeof mood !== "string" ||
+            !allowedMoods.includes(mood)
+        ) {
             return Response.json(
                 { error: "Please select a valid mood." },
                 { status: 400 }
             );
         }
 
-        if (!allowedLanguages.includes(language)) {
+        if (
+            typeof language !== "string" ||
+            !allowedLanguages.includes(language)
+        ) {
             return Response.json(
                 { error: "Please select a valid language." },
                 { status: 400 }
             );
         }
 
+        // 3. Ensure the user has a credit account.
+        // Existing balances are preserved.
+        const account = await prisma.creditAccount.upsert({
+            where: { userId: user.id },
+            create: {
+                userId: user.id,
+                balance: 10,
+            },
+            update: {},
+            select: {
+                balance: true,
+            },
+        });
+
+        // 4. Reject insufficient balance before calling Ollama.
+        if (account.balance < LYRICS_COST) {
+            return Response.json(
+                {
+                    error: "Not enough credits to generate lyrics.",
+                    requiredCredits: LYRICS_COST,
+                    balance: account.balance,
+                },
+                { status: 402 }
+            );
+        }
+
+        // 5. Build the Ollama prompt.
         const prompt = `
 You are a professional songwriter and lyricist.
 
@@ -88,15 +158,38 @@ Instructions:
 - Return only the song lyrics.
 `;
 
-        // Generate lyrics using Ollama.
-        const lyrics = await generateWithOllama(prompt);
+        // 6. Generate lyrics.
+        // If this fails, no credits have been deducted.
+        const lyrics = await generateWithAI(prompt);
 
-        // Save the generation to Supabase through Prisma.
-        let generationId: string | null = null;
+        if (!lyrics || !lyrics.trim()) {
+            throw new Error("The AI model returned empty lyrics.");
+        }
 
-        try {
-            const generation = await prisma.generation.create({
+        // 7. Atomically deduct credits and save the generation.
+        // Both operations succeed together or roll back together.
+        const result = await prisma.$transaction(async (tx) => {
+            const deduction = await tx.creditAccount.updateMany({
+                where: {
+                    userId: user.id,
+                    balance: {
+                        gte: LYRICS_COST,
+                    },
+                },
                 data: {
+                    balance: {
+                        decrement: LYRICS_COST,
+                    },
+                },
+            });
+
+            if (deduction.count !== 1) {
+                throw new InsufficientCreditsError();
+            }
+
+            const generation = await tx.generation.create({
+                data: {
+                    userId: user.id,
                     type: "LYRICS",
                     title: topic.trim().slice(0, 80),
                     inputData: {
@@ -109,20 +202,41 @@ Instructions:
                 },
             });
 
-            generationId = generation.id;
-        } catch (databaseError) {
-            console.error(
-                "Failed to save generated lyrics:",
-                databaseError
+            const updatedAccount = await tx.creditAccount.findUnique({
+                where: { userId: user.id },
+                select: { balance: true },
+            });
+
+            if (!updatedAccount) {
+                throw new Error("Unable to retrieve updated credit balance.");
+            }
+
+            return {
+                generationId: generation.id,
+                balance: updatedAccount.balance,
+            };
+        });
+
+        // 8. Return the generated lyrics and updated balance.
+        return Response.json({
+            lyrics,
+            generationId: result.generationId,
+            saved: true,
+            creditsUsed: LYRICS_COST,
+            balance: result.balance,
+        });
+
+    } catch (error) {
+        if (error instanceof InsufficientCreditsError) {
+            return Response.json(
+                {
+                    error: "Not enough credits to generate lyrics.",
+                    requiredCredits: LYRICS_COST,
+                },
+                { status: 402 }
             );
         }
 
-        return Response.json({
-            lyrics,
-            generationId,
-            saved: generationId !== null,
-        });
-    } catch (error) {
         console.error("Generate lyrics API error:", error);
 
         return Response.json(

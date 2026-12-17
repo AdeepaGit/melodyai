@@ -14,7 +14,6 @@ import {
 export default function DashboardPage() {
   // Temporary initial balance.
   // Supabase will provide the real balance later.
-  const credits = 10;
 
   return (
     <DashboardLayout>
@@ -66,7 +65,7 @@ export default function DashboardPage() {
           </div>
 
           <aside className="dashboard-aside">
-            <CreditCard balance={credits} />
+            <CreditCard />
 
             <div className="tip-card">
               <div className="tip-icon">

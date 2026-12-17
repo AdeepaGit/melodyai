@@ -1,6 +1,9 @@
 
-import { generateWithOllama } from "@/lib/ai/ollama";
+import { generateWithAI } from "@/lib/ai/provider";
 import { prisma } from "@/lib/prisma";
+import { createClient } from "@/lib/supabase/server";
+
+const PROMPT_COST = 2;
 
 const allowedGenres = [
     "Pop", "Rock", "Hip Hop", "R&B", "Jazz",
@@ -29,9 +32,41 @@ const allowedTempos = [
     "Slow", "Medium", "Fast", "Very Energetic",
 ];
 
+class InsufficientCreditsError extends Error {
+    constructor() {
+        super("Insufficient credits.");
+        this.name = "InsufficientCreditsError";
+    }
+}
+
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        // 1. Authenticate the user.
+        const supabase = await createClient();
+
+        const {
+            data: { user },
+            error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+            return Response.json(
+                {
+                    error: "Unauthorized. Please sign in to generate music prompts.",
+                },
+                { status: 401 }
+            );
+        }
+
+        // 2. Validate request body.
+        const body: unknown = await request.json();
+
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+            return Response.json(
+                { error: "Invalid request body." },
+                { status: 400 }
+            );
+        }
 
         const {
             idea,
@@ -40,7 +75,7 @@ export async function POST(request: Request) {
             instruments,
             vocal,
             tempo,
-        } = body;
+        } = body as Record<string, unknown>;
 
         if (typeof idea !== "string" || !idea.trim()) {
             return Response.json(
@@ -56,14 +91,20 @@ export async function POST(request: Request) {
             );
         }
 
-        if (!allowedGenres.includes(genre)) {
+        if (
+            typeof genre !== "string" ||
+            !allowedGenres.includes(genre)
+        ) {
             return Response.json(
                 { error: "Please select a valid genre." },
                 { status: 400 }
             );
         }
 
-        if (!allowedMoods.includes(mood)) {
+        if (
+            typeof mood !== "string" ||
+            !allowedMoods.includes(mood)
+        ) {
             return Response.json(
                 { error: "Please select a valid mood." },
                 { status: 400 }
@@ -86,20 +127,52 @@ export async function POST(request: Request) {
             );
         }
 
-        if (!allowedVocals.includes(vocal)) {
+        if (
+            typeof vocal !== "string" ||
+            !allowedVocals.includes(vocal)
+        ) {
             return Response.json(
                 { error: "Please select a valid vocal style." },
                 { status: 400 }
             );
         }
 
-        if (!allowedTempos.includes(tempo)) {
+        if (
+            typeof tempo !== "string" ||
+            !allowedTempos.includes(tempo)
+        ) {
             return Response.json(
                 { error: "Please select a valid tempo." },
                 { status: 400 }
             );
         }
 
+        // 3. Ensure the user has a credit account.
+        const account = await prisma.creditAccount.upsert({
+            where: { userId: user.id },
+            create: {
+                userId: user.id,
+                balance: 10,
+            },
+            update: {},
+            select: {
+                balance: true,
+            },
+        });
+
+        // 4. Reject insufficient balance before calling Ollama.
+        if (account.balance < PROMPT_COST) {
+            return Response.json(
+                {
+                    error: "Not enough credits to generate a music prompt.",
+                    requiredCredits: PROMPT_COST,
+                    balance: account.balance,
+                },
+                { status: 402 }
+            );
+        }
+
+        // 5. Build the Ollama prompt.
         const prompt = `
 You are an expert music producer and AI music prompt engineer.
 
@@ -127,15 +200,37 @@ Instructions:
 - Return only the final music-generation prompt.
 `;
 
-        // Generate music prompt using Ollama.
-        const musicPrompt = await generateWithOllama(prompt);
+        // 6. Generate the music prompt.
+        // If this fails, no credits have been deducted.
+        const musicPrompt = await generateWithAI(prompt);
 
-        // Save the generation to Supabase through Prisma.
-        let generationId: string | null = null;
+        if (!musicPrompt || !musicPrompt.trim()) {
+            throw new Error("The AI model returned an empty music prompt.");
+        }
 
-        try {
-            const generation = await prisma.generation.create({
+        // 7. Atomically deduct credits and save the generation.
+        const result = await prisma.$transaction(async (tx) => {
+            const deduction = await tx.creditAccount.updateMany({
+                where: {
+                    userId: user.id,
+                    balance: {
+                        gte: PROMPT_COST,
+                    },
+                },
                 data: {
+                    balance: {
+                        decrement: PROMPT_COST,
+                    },
+                },
+            });
+
+            if (deduction.count !== 1) {
+                throw new InsufficientCreditsError();
+            }
+
+            const generation = await tx.generation.create({
+                data: {
+                    userId: user.id,
                     type: "MUSIC_PROMPT",
                     title: idea.trim().slice(0, 80),
                     inputData: {
@@ -150,20 +245,41 @@ Instructions:
                 },
             });
 
-            generationId = generation.id;
-        } catch (databaseError) {
-            console.error(
-                "Failed to save generated music prompt:",
-                databaseError
+            const updatedAccount = await tx.creditAccount.findUnique({
+                where: { userId: user.id },
+                select: { balance: true },
+            });
+
+            if (!updatedAccount) {
+                throw new Error("Unable to retrieve updated credit balance.");
+            }
+
+            return {
+                generationId: generation.id,
+                balance: updatedAccount.balance,
+            };
+        });
+
+        // 8. Return the generated prompt and updated balance.
+        return Response.json({
+            musicPrompt,
+            generationId: result.generationId,
+            saved: true,
+            creditsUsed: PROMPT_COST,
+            balance: result.balance,
+        });
+
+    } catch (error) {
+        if (error instanceof InsufficientCreditsError) {
+            return Response.json(
+                {
+                    error: "Not enough credits to generate a music prompt.",
+                    requiredCredits: PROMPT_COST,
+                },
+                { status: 402 }
             );
         }
 
-        return Response.json({
-            musicPrompt,
-            generationId,
-            saved: generationId !== null,
-        });
-    } catch (error) {
         console.error("Generate music prompt API error:", error);
 
         return Response.json(

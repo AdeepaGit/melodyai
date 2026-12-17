@@ -11,6 +11,7 @@ import {
     Loader2,
     Check,
 } from "lucide-react";
+import { useCredits } from "../credits/CreditProvider";
 
 const instruments = [
     "Piano",
@@ -26,6 +27,7 @@ const instruments = [
 ];
 
 export default function MusicPromptForm() {
+    const { balance, setBalance, loading: creditsLoading } = useCredits();
     const [idea, setIdea] = useState("");
     const [genre, setGenre] = useState("Pop");
     const [mood, setMood] = useState("Energetic");
@@ -62,6 +64,11 @@ export default function MusicPromptForm() {
             return;
         }
 
+        if (balance !== null && balance < 2) {
+            setStatus("Insufficient credits. You need 2 credits to generate a music prompt.");
+            return;
+        }
+
         setIsGenerating(true);
 
         try {
@@ -93,6 +100,10 @@ export default function MusicPromptForm() {
             }
 
             setMusicPrompt(data.musicPrompt);
+
+            if (typeof data.balance === "number") {
+                setBalance(data.balance);
+            }
         } catch (error) {
             setStatus(
                 error instanceof Error
@@ -160,7 +171,7 @@ export default function MusicPromptForm() {
                             placeholder="Example: An uplifting cinematic soundtrack for a journey through beautiful landscapes..."
                             rows={4}
                             maxLength={1000}
-                            disabled={isGenerating}
+                            disabled={isGenerating || creditsLoading}
                         />
 
                         <div className="field-hint">
@@ -177,7 +188,7 @@ export default function MusicPromptForm() {
                                 id="music-genre"
                                 value={genre}
                                 onChange={(e) => setGenre(e.target.value)}
-                                disabled={isGenerating}
+                                disabled={isGenerating || creditsLoading}
                             >
                                 <option>Pop</option>
                                 <option>Rock</option>
@@ -200,7 +211,7 @@ export default function MusicPromptForm() {
                                 id="music-mood"
                                 value={mood}
                                 onChange={(e) => setMood(e.target.value)}
-                                disabled={isGenerating}
+                                disabled={isGenerating || creditsLoading}
                             >
                                 <option>Energetic</option>
                                 <option>Happy</option>
@@ -227,7 +238,7 @@ export default function MusicPromptForm() {
                                         key={instrument}
                                         type="button"
                                         aria-pressed={selected}
-                                        disabled={isGenerating}
+                                        disabled={isGenerating || creditsLoading}
                                         className={`instrument-option ${selected ? "selected" : ""
                                             }`}
                                         onClick={() => toggleInstrument(instrument)}
@@ -250,7 +261,7 @@ export default function MusicPromptForm() {
                                 id="vocal-style"
                                 value={vocal}
                                 onChange={(e) => setVocal(e.target.value)}
-                                disabled={isGenerating}
+                                disabled={isGenerating || creditsLoading}
                             >
                                 <option>Male Vocals</option>
                                 <option>Female Vocals</option>
@@ -269,7 +280,7 @@ export default function MusicPromptForm() {
                                 id="music-tempo"
                                 value={tempo}
                                 onChange={(e) => setTempo(e.target.value)}
-                                disabled={isGenerating}
+                                disabled={isGenerating || creditsLoading}
                             >
                                 <option>Slow</option>
                                 <option>Medium</option>
@@ -290,7 +301,7 @@ export default function MusicPromptForm() {
                             type="button"
                             className="reset-button"
                             onClick={handleReset}
-                            disabled={isGenerating}
+                            disabled={isGenerating || creditsLoading}
                         >
                             <RotateCcw size={16} />
                             Reset
@@ -299,7 +310,7 @@ export default function MusicPromptForm() {
                         <button
                             type="submit"
                             className="generate-button"
-                            disabled={isGenerating}
+                            disabled={isGenerating || creditsLoading}
                         >
                             {isGenerating ? (
                                 <>
@@ -355,7 +366,7 @@ export default function MusicPromptForm() {
                                 type="button"
                                 className="reset-button"
                                 onClick={generatePrompt}
-                                disabled={isGenerating}
+                                disabled={isGenerating || creditsLoading}
                             >
                                 {isGenerating ? (
                                     <Loader2 size={16} className="animate-spin" />

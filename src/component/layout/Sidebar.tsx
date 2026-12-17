@@ -1,18 +1,21 @@
 
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
     AudioLines,
     History,
     Home,
     Library,
+    LogOut,
     Music2,
     Settings,
     Sparkles,
     X,
 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 interface SidebarProps {
     isOpen: boolean;
@@ -20,33 +23,66 @@ interface SidebarProps {
 }
 
 const navigation = [
-    {
-        label: "Overview",
-        href: "/",
-        icon: Home,
-    },
-    {
-        label: "Lyric Studio",
-        href: "/lyrics",
-        icon: Music2,
-    },
-    {
-        label: "Music Prompts",
-        href: "/music-prompts",
-        icon: AudioLines,
-    },
-    {
-        label: "My Library",
-        href: "/history",
-        icon: Library,
-    },
+    { label: "Overview", href: "/", icon: Home },
+    { label: "Lyric Studio", href: "/lyrics", icon: Music2 },
+    { label: "Music Prompts", href: "/music-prompts", icon: AudioLines },
+    { label: "My Library", href: "/history", icon: Library },
 ];
 
-export default function Sidebar({
-    isOpen,
-    onClose,
-}: SidebarProps) {
+export default function Sidebar({ isOpen, onClose }: SidebarProps) {
     const pathname = usePathname();
+    const router = useRouter();
+    const supabase = createClient();
+
+    const [email, setEmail] = useState<string | null>(null);
+    const [signingOut, setSigningOut] = useState(false);
+
+    useEffect(() => {
+        let mounted = true;
+
+        async function loadUser() {
+            const { data, error } = await supabase.auth.getUser();
+
+            if (mounted && !error) {
+                setEmail(data.user?.email ?? null);
+            }
+        }
+
+        void loadUser();
+
+        const {
+            data: { subscription },
+        } = supabase.auth.onAuthStateChange((_event, session) => {
+            if (mounted) {
+                setEmail(session?.user.email ?? null);
+            }
+        });
+
+        return () => {
+            mounted = false;
+            subscription.unsubscribe();
+        };
+    }, [supabase]);
+
+    async function handleSignOut() {
+        setSigningOut(true);
+
+        try {
+            const { error } = await supabase.auth.signOut();
+
+            if (error) {
+                throw error;
+            }
+
+            router.replace("/login");
+            router.refresh();
+        } catch {
+            setSigningOut(false);
+        }
+    }
+
+    const displayName = email?.split("@")[0] ?? "Account";
+    const avatarLetter = email?.charAt(0).toUpperCase() ?? "A";
 
     return (
         <aside className={`sidebar ${isOpen ? "sidebar-open" : ""}`}>
@@ -98,8 +134,7 @@ export default function Sidebar({
                 <Link
                     href="/settings"
                     onClick={onClose}
-                    className={`nav-item ${pathname === "/settings" ? "active" : ""
-                        }`}
+                    className={`nav-item ${pathname === "/settings" ? "active" : ""}`}
                 >
                     <Settings size={19} />
                     <span>Settings</span>
@@ -118,11 +153,23 @@ export default function Sidebar({
                 </div>
 
                 <div className="sidebar-profile">
-                    <div className="avatar">A</div>
+                    <div className="avatar">{avatarLetter}</div>
+
                     <div className="profile-info">
-                        <strong>Guest User</strong>
+                        <strong title={email ?? ""}>{displayName}</strong>
                         <span>Free Plan</span>
                     </div>
+
+                    <button
+                        type="button"
+                        className="sidebar-logout"
+                        onClick={handleSignOut}
+                        disabled={signingOut}
+                        aria-label="Sign out"
+                        title="Sign out"
+                    >
+                        <LogOut size={17} />
+                    </button>
                 </div>
             </div>
         </aside>

@@ -15,6 +15,7 @@ enum GenerationType {
 
 model Generation {
   id               String         @id @default(cuid())
+  userId           String?        @db.Uuid
   type             GenerationType
   title            String
   inputData        Json
@@ -23,5 +24,14 @@ model Generation {
   updatedAt        DateTime       @updatedAt
 
   @@index([type, createdAt])
+  @@index([userId, createdAt])
   @@map("generations")
+}
+model CreditAccount {
+  userId    String   @id @db.Uuid
+  balance   Int      @default(10)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("credit_accounts")
 }

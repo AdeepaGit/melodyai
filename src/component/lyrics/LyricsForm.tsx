@@ -11,8 +11,11 @@ import {
     Loader2,
     Check,
 } from "lucide-react";
+import { useCredits } from "../credits/CreditProvider";
 
 export default function LyricsForm() {
+
+    const { balance, setBalance, loading: creditsLoading } = useCredits();
     const [topic, setTopic] = useState("");
     const [genre, setGenre] = useState("Pop");
     const [mood, setMood] = useState("Happy");
@@ -25,8 +28,14 @@ export default function LyricsForm() {
 
     async function generateLyrics() {
         setStatus("");
-        setIsLoading(true);
         setCopied(false);
+
+        if (balance !== null && balance < 5) {
+            setStatus("Insufficient credits. You need 5 credits to generate lyrics.");
+            return;
+        }
+
+        setIsLoading(true);
 
         try {
             const response = await fetch("/api/generate-lyrics", {
@@ -49,6 +58,10 @@ export default function LyricsForm() {
             }
 
             setLyrics(data.lyrics);
+
+            if (typeof data.balance === "number") {
+                setBalance(data.balance);
+            }
         } catch (error) {
             setStatus(
                 error instanceof Error
@@ -116,7 +129,7 @@ export default function LyricsForm() {
                             placeholder="Example: A person finding hope and strength after a difficult journey..."
                             rows={5}
                             maxLength={1000}
-                            disabled={isLoading}
+                            disabled={isLoading || creditsLoading}
                         />
 
                         <div className="field-hint">
@@ -133,7 +146,7 @@ export default function LyricsForm() {
                                 id="song-genre"
                                 value={genre}
                                 onChange={(e) => setGenre(e.target.value)}
-                                disabled={isLoading}
+                                disabled={isLoading || creditsLoading}
                             >
                                 <option>Pop</option>
                                 <option>Rap</option>
@@ -155,7 +168,7 @@ export default function LyricsForm() {
                                 id="song-mood"
                                 value={mood}
                                 onChange={(e) => setMood(e.target.value)}
-                                disabled={isLoading}
+                                disabled={isLoading || creditsLoading}
                             >
                                 <option>Happy</option>
                                 <option>Sad</option>
@@ -176,7 +189,7 @@ export default function LyricsForm() {
                             id="song-language"
                             value={language}
                             onChange={(e) => setLanguage(e.target.value)}
-                            disabled={isLoading}
+                            disabled={isLoading || creditsLoading}
                         >
                             <option>English</option>
                             <option>Sinhala</option>
@@ -200,7 +213,7 @@ export default function LyricsForm() {
                             type="button"
                             className="reset-button"
                             onClick={handleReset}
-                            disabled={isLoading}
+                            disabled={isLoading || creditsLoading}
                         >
                             <RotateCcw size={16} />
                             Reset
@@ -209,7 +222,7 @@ export default function LyricsForm() {
                         <button
                             type="submit"
                             className="generate-button"
-                            disabled={isLoading}
+                            disabled={isLoading || creditsLoading}
                         >
                             {isLoading ? (
                                 <>
@@ -255,7 +268,7 @@ export default function LyricsForm() {
                                 type="button"
                                 className="reset-button"
                                 onClick={generateLyrics}
-                                disabled={isLoading}
+                                disabled={isLoading || creditsLoading}
                                 title="Regenerate lyrics"
                             >
                                 <RefreshCw size={16} />
